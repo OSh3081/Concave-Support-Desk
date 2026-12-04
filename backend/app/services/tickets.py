@@ -307,8 +307,8 @@ def create_ticket(db: Session, member: User, category: TicketCategory, subject: 
     ticket = Ticket(
         member_id=member.id,
         category=category,
-        subject=subject.strip(),
-        description=description.strip(),
+        subject=subject,
+        description=description,
         priority=priority_setting.default_priority,
         status=TicketStatus.OPEN,
     )
@@ -499,16 +499,12 @@ def add_reply(
                 "pause_duration_seconds": paused_seconds,
             },
         )
+    if actor.role is UserRole.MEMBER:
         if ticket.assigned_to:
             _notify(db, ticket.assigned_to, ticket, "MEMBER_REPLIED", f"Member replied to {ticket.ticket_number}")
         else:
             _notify_support_heads(db, ticket, "MEMBER_REPLIED", f"Member replied to {ticket.ticket_number}")
-    elif actor.role is UserRole.MEMBER:
-        if ticket.assigned_to:
-            _notify(db, ticket.assigned_to, ticket, "MEMBER_REPLIED", f"Member replied to {ticket.ticket_number}")
-        else:
-            _notify_support_heads(db, ticket, "MEMBER_REPLIED", f"Member replied to {ticket.ticket_number}")
-    elif not is_internal:
+    elif not is_internal and not request_information:
         _notify(db, ticket.member, ticket, "SUPPORT_REPLIED", f"Support replied to {ticket.ticket_number}")
 
     ticket.updated_at = utc_now()

@@ -6,7 +6,10 @@ from app.db.session import Base, database_url
 import app.models  # noqa: F401 — register all mapped tables with Base.metadata
 
 config = context.config
-config.set_main_option("sqlalchemy.url", str(database_url).replace("%", "%%"))
+config.set_main_option(
+    "sqlalchemy.url",
+    database_url.render_as_string(hide_password=False).replace("%", "%%"),
+)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -16,7 +19,7 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=str(database_url),
+        url=database_url.render_as_string(hide_password=False),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

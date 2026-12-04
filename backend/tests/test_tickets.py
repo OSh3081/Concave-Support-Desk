@@ -746,6 +746,60 @@ def test_request_information_pauses_and_member_reply_resumes_sla_without_status_
     assert "SLA_PAUSED" in actions and "SLA_RESUMED" in actions
 
 
+@pytest.mark.parametrize("assigned", [False, True])
+@pytest.mark.parametrize("paused", [False, True])
+def test_member_reply_notifies_assignee_or_support_head_once(
+    client, db_session, users, assigned, paused
+):
+    ticket = create_ticket(client, users["member"])
+    if assigned:
+        response = client.post(
+            f"/api/support/tickets/{ticket['id']}/assign",
+            headers=bearer(users["head"]),
+            json={"assigned_to_id": users["agent"].id},
+        )
+        assert response.status_code == 200
+    if paused:
+        response = client.post(
+            f"/api/tickets/{ticket['id']}/replies",
+            headers=bearer(users["agent"]),
+            json={"message": "Please provide more information.", "request_information": True},
+        )
+        assert response.status_code == 200
+        assert response.json()["is_sla_paused"] is True
+
+    reply = client.post(
+        f"/api/tickets/{ticket['id']}/replies",
+        headers=bearer(users["member"]),
+        json={"message": "Here is the requested information."},
+    )
+    assert reply.status_code == 200
+    assert reply.json()["is_sla_paused"] is False
+    if paused:
+        assert "SLA_RESUMED" in [event["action"] for event in reply.json()["history"]]
+        assert db_session.scalar(
+            select(func.count(Notification.id)).where(
+                Notification.ticket_id == ticket["id"],
+                Notification.type == "INFORMATION_REQUESTED",
+            )
+        ) == 1
+        assert db_session.scalar(
+            select(func.count(Notification.id)).where(
+                Notification.ticket_id == ticket["id"],
+                Notification.type == "SUPPORT_REPLIED",
+            )
+        ) == 0
+
+    expected_recipient = users["agent" if assigned else "head"]
+    notifications = db_session.scalars(
+        select(Notification).where(
+            Notification.ticket_id == ticket["id"],
+            Notification.type == "MEMBER_REPLIED",
+        )
+    ).all()
+    assert [notification.recipient_id for notification in notifications] == [expected_recipient.id]
+
+
 @pytest.mark.parametrize(
     "workflow_status",
     [TicketStatus.OPEN, TicketStatus.REOPENED, TicketStatus.ESCALATED],
